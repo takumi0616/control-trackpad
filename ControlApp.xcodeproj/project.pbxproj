@@ -1,0 +1,315 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		34081485C4F27FE7F3B8B494 /* ControlCore in Frameworks */ = {isa = PBXBuildFile; productRef = 447CE446DFD9CE45EBDAC618 /* ControlCore */; };
+		2CB72D8BE4C94F34465F6F6C /* ControlUI in Frameworks */ = {isa = PBXBuildFile; productRef = FEA2627F5CFFF33B4DE723D0 /* ControlUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		C2E20E456BB8004361FC56AC /* ControlApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ControlApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A0942EAE56BA02E4A56645CB /* ControlApp */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ControlApp;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		929984AA24D35565A844F9D6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34081485C4F27FE7F3B8B494 /* ControlCore in Frameworks */,
+				2CB72D8BE4C94F34465F6F6C /* ControlUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D193DC178DE013B26B939FD2 = {
+			isa = PBXGroup;
+			children = (
+				A0942EAE56BA02E4A56645CB /* ControlApp */,
+				691BF0B979C80F83186D4AA2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		691BF0B979C80F83186D4AA2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C2E20E456BB8004361FC56AC /* ControlApp.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6F515471C2CB44D74C516A3A /* ControlApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FB97FE81FE4C78DA2C47004C /* Build configuration list for PBXNativeTarget "ControlApp" */;
+			buildPhases = (
+				FDC32139ED327C7F4A0D6D21 /* Sources */,
+				929984AA24D35565A844F9D6 /* Frameworks */,
+				2780B5F148EC7214C1DD7008 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A0942EAE56BA02E4A56645CB /* ControlApp */,
+			);
+			name = ControlApp;
+			packageProductDependencies = (
+				447CE446DFD9CE45EBDAC618 /* ControlCore */,
+				FEA2627F5CFFF33B4DE723D0 /* ControlUI */,
+			);
+			productName = ControlApp;
+			productReference = C2E20E456BB8004361FC56AC /* ControlApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C46BD64682591B4ED4F14010 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					6F515471C2CB44D74C516A3A = {
+						CreatedOnToolsVersion = 27.0;
+					};
+				};
+			};
+			buildConfigurationList = 3576410B88447368D5A4E006 /* Build configuration list for PBXProject "ControlApp" */;
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				ja,
+				Base,
+			);
+			mainGroup = D193DC178DE013B26B939FD2;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CD54201A7A6BB960887F4FDE /* XCLocalSwiftPackageReference "ControlKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 691BF0B979C80F83186D4AA2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6F515471C2CB44D74C516A3A /* ControlApp */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		2780B5F148EC7214C1DD7008 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		FDC32139ED327C7F4A0D6D21 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4D6CB5096AD96E1744364EE8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F8C23CBC52746F4250144974 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		181186EE7CFB605B4818A5F9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.extra.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Control;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "もう 1 台の iPhone（トラックパッド役・画面役）と Bluetooth でつなぐために使います";
+				INFOPLIST_KEY_NSCameraUsageDescription = "もう 1 台の iPhone に出た QR（合言葉）を読むために使います";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "接続先のパスワードと鍵を守るために使います";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "もう 1 台の iPhone（トラックパッド役・画面役）と、同じ網の Mac を見つけてつなぐために使います";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.personalcast.control;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CE92F024B4CDE99D059860F2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.extra.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Control;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "もう 1 台の iPhone（トラックパッド役・画面役）と Bluetooth でつなぐために使います";
+				INFOPLIST_KEY_NSCameraUsageDescription = "もう 1 台の iPhone に出た QR（合言葉）を読むために使います";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "接続先のパスワードと鍵を守るために使います";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "もう 1 台の iPhone（トラックパッド役・画面役）と、同じ網の Mac を見つけてつなぐために使います";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = net.personalcast.control;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3576410B88447368D5A4E006 /* Build configuration list for PBXProject "ControlApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4D6CB5096AD96E1744364EE8 /* Debug */,
+				F8C23CBC52746F4250144974 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FB97FE81FE4C78DA2C47004C /* Build configuration list for PBXNativeTarget "ControlApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				181186EE7CFB605B4818A5F9 /* Debug */,
+				CE92F024B4CDE99D059860F2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		CD54201A7A6BB960887F4FDE /* XCLocalSwiftPackageReference "ControlKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ControlKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		447CE446DFD9CE45EBDAC618 /* ControlCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ControlCore;
+		};
+		FEA2627F5CFFF33B4DE723D0 /* ControlUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ControlUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C46BD64682591B4ED4F14010 /* Project object */;
+}

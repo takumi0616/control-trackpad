@@ -1,0 +1,15 @@
+Copyright (c) 2026 takumi0616 (https://github.com/takumi0616). All rights reserved.
+
+This repository is published so that its source code can be read and reviewed.
+No license is granted to use, copy, modify, merge, publish, distribute,
+sublicense, or sell copies of this software, in whole or in part, without
+prior written permission from the copyright holder.
+
+Third-party components keep their own licenses (see THIRD_PARTY_NOTICES.md
+and ControlKit/Sources/RoyalVNCKit/LICENSE_RoyalVNCKit_MIT).
+
+---
+
+著作権は takumi0616 にあります。このリポジトリは、ソースを読んで確かめられるように公開しています。
+著作権者の書面の許可なく、全部または一部を使う・写す・直す・配る・売ることはできません。
+使っている部品は、それぞれのライセンスに従います（THIRD_PARTY_NOTICES.md）。
