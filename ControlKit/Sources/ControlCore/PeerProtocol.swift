@@ -93,6 +93,15 @@ public struct SecureSession {
         recvKey = isInitiator ? k2 : k1
     }
 
+    /// 組を作る時に両方の画面に出す 6 桁（鍵と両方の乱数から作る。線の両端でだけ同じ・横から見た人には作れない）
+    public static func confirmCode(psk: Data, initiatorNonce: Data, responderNonce: Data) -> String {
+        let k = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: psk), salt: initiatorNonce + responderNonce,
+                                       info: Data("ControlApp confirm v1".utf8), outputByteCount: 4)
+        let n = k.withUnsafeBytes { $0.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) } } % 1_000_000
+        let s = String(format: "%06d", n)
+        return String(s.prefix(3)) + " " + String(s.suffix(3))
+    }
+
     private static func nonce(_ c: UInt64) -> ChaChaPoly.Nonce {
         var n = Data(count: 4)
         var be = c.bigEndian
@@ -138,12 +147,44 @@ public struct FrameReader {
     }
 }
 
+/// 鍵 1 本（id は持ち主の印。Mac の受け手では登録した iPhone ごと）
+public struct PeerKey: Equatable, Sendable {
+    public var id: String
+    public var key: Data
+    public init(id: String, key: Data) { self.id = id; self.key = key }
+}
+
+/// 組を作る途中のやり取り（`.command` で運ぶ。どちらも暗号の中）
+public enum PairingCommand {
+    /// Mac → iPhone：登録した。この端末だけの鍵（"pair-ok:<id>:<鍵 base64>"）
+    public static let okPrefix = "pair-ok:"
+    /// Mac → iPhone：断った・時間切れ
+    public static let refused = "pair-no"
+    /// Mac → iPhone：Mac の備えの状態（"macstatus:ax=1;login=1;ver=0.2.0"）
+    public static let statusPrefix = "macstatus:"
+    /// Mac → iPhone：画面共有・ssh の直接の線（relay）の鍵（"relaykey:<base64>"）。登録した端末にだけ、つながるたびに渡す
+    public static let relayKeyPrefix = "relaykey:"
+    public static func ok(id: String, key: Data) -> String { okPrefix + id + ":" + key.base64EncodedString() }
+    public static func parseOK(_ c: String) -> (id: String, key: Data)? {
+        guard c.hasPrefix(okPrefix) else { return nil }
+        let parts = c.dropFirst(okPrefix.count).split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let k = Data(base64Encoded: parts[1]), k.count == 32, !parts[0].isEmpty else { return nil }
+        return (parts[0], k)
+    }
+}
+
 /// ペアリング（合言葉）。QR の中身。
 public struct PairingPayload: Codable, Equatable {
     public var v: Int = 1
     public var name: String
-    /// 32 バイトの合言葉（base64）
+    /// 32 バイトの合言葉（base64）。once が true の時は、組を作る時だけ使える一回きりの鍵
     public var key: String
+    /// Bluetooth のサービスの印（無い時は key から作る＝前の形）
+    public var svc: String?
+    /// true＝一回きりの鍵（Mac の受け手の QR）。つないで Mac で「登録する」を押すと、この端末だけの鍵が届く
+    public var once: Bool?
+    /// 画面共有・ssh の直接の線（relay）の鍵（base64・Mac の受け手だけ）
+    public var relay: String?
     /// 画面役の IPv4（同じ網・Tailscale のどちらも）
     public var addresses: [String]
     public var port: Int
@@ -152,6 +193,15 @@ public struct PairingPayload: Codable, Equatable {
         self.name = name; self.key = key.base64EncodedString(); self.addresses = addresses; self.port = port
     }
     public var keyData: Data? { Data(base64Encoded: key) }
+    public var relayKeyData: Data? { relay.flatMap { Data(base64Encoded: $0) } }
+    public func with(service: String? = nil, once: Bool? = nil, relay: Data? = nil) -> PairingPayload {
+        var p = self
+        if let service { p.svc = service }
+        if let once { p.once = once }
+        if let relay { p.relay = relay.base64EncodedString() }
+        return p
+    }
+    public var isOneTime: Bool { once == true }
     public func encoded() -> String {
         let d = (try? JSONEncoder().encode(self)) ?? Data()
         return "control-pair:" + d.base64EncodedString()

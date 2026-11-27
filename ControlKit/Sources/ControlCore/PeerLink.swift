@@ -60,7 +60,13 @@ public final class PeerConnection: @unchecked Sendable {
     public enum State: Equatable { case connecting, waiting(String), ready, failed(String), closed }
 
     private let transport: PeerTransport
-    private let psk: Data
+    /// 使える鍵（つなぎに行く側は 1 つ。待つ側は登録した端末ぶん＋組を作る途中の一回きりの鍵。最初の暗号文が開けた鍵で決める）
+    private let keys: () -> [PeerKey]
+    private var theirNonce: Data?
+    /// どの鍵でつながったか（待つ側。"pairing"＝組を作る途中の一回きりの鍵）
+    public private(set) var keyID: String?
+    /// 組を作る時に両方の画面に出す 6 桁（同じ線の両端でだけ同じになる）
+    public private(set) var confirmCode: String?
     private let isInitiator: Bool
     private let queue: DispatchQueue
     private var session: SecureSession?
@@ -76,8 +82,13 @@ public final class PeerConnection: @unchecked Sendable {
     /// 運び手の種類（"wifi"・"ble"）
     public var kind: String { transport.kind }
 
-    public init(transport: PeerTransport, psk: Data, isInitiator: Bool, label: String = "", queue: DispatchQueue = DispatchQueue(label: "peer.conn")) {
-        self.transport = transport; self.psk = psk; self.isInitiator = isInitiator; self.label = label; self.queue = queue
+    public convenience init(transport: PeerTransport, psk: Data, isInitiator: Bool, label: String = "", queue: DispatchQueue = DispatchQueue(label: "peer.conn")) {
+        self.init(transport: transport, keys: { [PeerKey(id: "", key: psk)] }, isInitiator: isInitiator, label: label, queue: queue)
+    }
+
+    /// 待つ側で鍵を何本も持つ時（Mac の受け手：登録した iPhone ごとの鍵）。keys は線が来るたびに読む
+    public init(transport: PeerTransport, keys: @escaping () -> [PeerKey], isInitiator: Bool, label: String = "", queue: DispatchQueue = DispatchQueue(label: "peer.conn")) {
+        self.transport = transport; self.keys = keys; self.isInitiator = isInitiator; self.label = label; self.queue = queue
     }
 
     public convenience init(connection: NWConnection, psk: Data, isInitiator: Bool, label: String = "", queue: DispatchQueue = DispatchQueue(label: "peer.conn")) {
@@ -115,25 +126,49 @@ public final class PeerConnection: @unchecked Sendable {
 
     private func consume(_ d: Data) {
         var input = d
-        if session == nil {
+        // 相手の乱数がまだ：最初の 20 バイト（印＋乱数）を待つ。待つ側は、乱数の後も最初の暗号文が開けるまで session が無いので、
+        // session ではなく乱数の有無で分ける（session で分けると、届いた暗号文を印と読み違えて切っていた・11/28 試験で見つけた）
+        if theirNonce == nil {
             handshakeBuf.append(input)
             input = Data()
             guard handshakeBuf.count >= 20 else { return }
             guard handshakeBuf.prefix(4) == Data("CTL1".utf8) else { finish(.failed("相手が違います")); return }
-            let theirNonce = handshakeBuf.subdata(in: handshakeBuf.startIndex + 4 ..< handshakeBuf.startIndex + 20)
+            let nonce = handshakeBuf.subdata(in: handshakeBuf.startIndex + 4 ..< handshakeBuf.startIndex + 20)
             input = Data(handshakeBuf.dropFirst(20))
             handshakeBuf = Data()
-            session = isInitiator
-                ? SecureSession(psk: psk, initiatorNonce: myNonce, responderNonce: theirNonce, isInitiator: true)
-                : SecureSession(psk: psk, initiatorNonce: theirNonce, responderNonce: myNonce, isInitiator: false)
-            // 最初の暗号文（hello）が開けるか＝合言葉が合っているか。こちらも hello を送る
-            send(.hello(name: label, role: isInitiator ? "pad" : "screen", version: 1))
+            theirNonce = nonce
+            if isInitiator {
+                guard let k = keys().first else { finish(.failed("鍵がありません")); return }
+                session = SecureSession(psk: k.key, initiatorNonce: myNonce, responderNonce: nonce, isInitiator: true)
+                keyID = k.id
+                confirmCode = SecureSession.confirmCode(psk: k.key, initiatorNonce: myNonce, responderNonce: nonce)
+                // 最初の暗号文（hello）が開けるか＝合言葉が合っているか
+                send(.hello(name: label, role: "pad", version: 1))
+            }
+            // 待つ側は、相手の最初の暗号文が開けた鍵で決めてから hello を返す（登録した端末ごとに鍵が違うため）
             established = false
         }
-        guard session != nil else { return }
+        guard theirNonce != nil else { return }
         reader.append(input)
         do {
             while let body = try reader.next() {
+                if session == nil, let nonce = theirNonce {
+                    var found = false
+                    for k in keys() {
+                        var s = SecureSession(psk: k.key, initiatorNonce: nonce, responderNonce: myNonce, isInitiator: false)
+                        if let plain = try? s.open(body: body) {
+                            session = s; keyID = k.id
+                            confirmCode = SecureSession.confirmCode(psk: k.key, initiatorNonce: nonce, responderNonce: myNonce)
+                            found = true
+                            send(.hello(name: label, role: "screen", version: 1))
+                            if !established { established = true; onState?(.ready) }
+                            if let m = PeerCodec.decode(plain) { onMessage?(m) }
+                            break
+                        }
+                    }
+                    if !found { throw SecureChannelError.decryptFailed }
+                    continue
+                }
                 let plain = try session!.open(body: body)
                 if !established { established = true; onState?(.ready) }
                 if let m = PeerCodec.decode(plain) { onMessage?(m) }

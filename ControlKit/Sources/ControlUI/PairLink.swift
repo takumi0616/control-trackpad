@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import Network
+import CoreBluetooth
 import CoreImage.CIFilterBuiltins
 import ControlCore
 
@@ -216,6 +217,8 @@ final class PadRole: ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var remote: (status: String, width: Int, height: Int)? = nil
     @Published private(set) var peerName = ""
+    /// Mac の受け手の備えの状態（"ax=1;login=1;ver=0.2.0"。Mac の時だけ）
+    @Published private(set) var macStatus: [String: String] = [:]
     /// いまの線の運び手（"wifi"・"ble"）
     @Published private(set) var linkKind = ""
     /// 相手ができること（Mac の受け手は "timed1"＝時刻つきの動きを均して流し、慣性も出す）。17e の画面役は何も言わない
@@ -286,7 +289,7 @@ final class PadRole: ObservableObject {
             if UserDefaults.standard.object(forKey: ControlModel.Pref.preferBluetooth) as? Bool ?? true {
                 let t0 = CACurrentMediaTime()
                 // 11/27 本人「はじめから Bluetooth 接続に」：4 秒では、起こしたばかりの画面役の広告が見える前に Wi-Fi へ流れた。8 秒待つ
-                let bpc = await PeerDial.connectBLE(psk: key, label: p.name, timeout: 8)
+                let bpc = await PeerDial.connectBLE(psk: key, label: p.name, service: p.svc.map { CBUUID(string: $0) }, timeout: 8)
                 Diag.log(String(format: "pad ble dial %@ in %.2fs", bpc == nil ? "failed" : "ok", CACurrentMediaTime() - t0))
                 guard token == self.dialToken, self.wantConnected else { bpc?.cancel(); return }
                 if let bpc { self.browser?.stop(); self.browser = nil; self.adopt(bpc); return }
@@ -329,6 +332,21 @@ final class PadRole: ObservableObject {
                 if case .command(let c) = m, let caps = PeerCaps.parse(c), caps != self.peerCaps {
                     self.peerCaps = caps
                     Diag.log("pad peer caps \(caps.sorted().joined(separator: ","))")
+                }
+                if case .command(let c) = m, c.hasPrefix(PairingCommand.statusPrefix) {
+                    var d: [String: String] = [:]
+                    for kv in c.dropFirst(PairingCommand.statusPrefix.count).split(separator: ";") {
+                        let p = kv.split(separator: "=", maxSplits: 1).map(String.init)
+                        if p.count == 2 { d[p[0]] = p[1] }
+                    }
+                    self.macStatus = d
+                }
+                // 直接の線の鍵が作り直された（Mac で 1 台を取り消した時など）：覚えた組の中の鍵を新しくする
+                if case .command(let c) = m, c.hasPrefix(PairingCommand.relayKeyPrefix),
+                   let rk = Data(base64Encoded: String(c.dropFirst(PairingCommand.relayKeyPrefix.count))), rk.count == 32,
+                   var saved = self.store.savedPairing, saved.relayKeyData != rk, saved.svc != nil {
+                    saved = saved.with(relay: rk)
+                    self.store.savedPairing = saved
                 }
                 if case .command(let c) = m, let p = TrackpadProfile.fromCommand(c), p != self.profile {
                     self.profile = p
@@ -384,8 +402,8 @@ final class PadRole: ObservableObject {
             while true {
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
                 guard token == self.dialToken, self.wantConnected, let old = self.conn, old.kind != "ble",
-                      let key = self.store.savedPairing?.keyData else { return }
-                let bpc = await PeerDial.connectBLE(psk: key, label: self.peerName, timeout: 6)
+                      let saved = self.store.savedPairing, let key = saved.keyData else { return }
+                let bpc = await PeerDial.connectBLE(psk: key, label: self.peerName, service: saved.svc.map { CBUUID(string: $0) }, timeout: 6)
                 Diag.log("pad ble upgrade \(bpc == nil ? "failed" : "ok")")
                 guard let bpc else { continue }
                 guard token == self.dialToken, self.wantConnected, self.conn === old else { bpc.cancel(); return }

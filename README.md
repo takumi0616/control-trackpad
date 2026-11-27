@@ -17,7 +17,7 @@
 
 ## 安全の作り
 
-- iPhone と Mac は、最初に 1 度だけ組にします（合言葉を QR で渡す）。組になっていない端末からの入力は受けません。
+- iPhone は Mac に 1 台ずつ登録します。Mac の QR には 5 分・1 回だけ使える鍵しか入っていません。読んだ iPhone と Mac の両方に同じ 6 桁の番号が出て、Mac で「登録する」を押した時だけ、その iPhone だけの鍵が渡ります。登録していない端末からの入力は受けません。登録は Mac のメニューから 1 台ずつ取り消せます。
 - 通信は暗号化し、組の鍵は各端末の Keychain に置きます（ソースや記録には書きません）。
 - ssh の鍵は端末の中で作り、できる時は Secure Enclave（取り出せない所）に置きます。接続先のパスワードは Face ID／Touch ID の確認つきで守ります。
 - Mac の受け手が使う許可は、アクセシビリティ（ポインタとキーを動かす）と Bluetooth だけです。
@@ -54,7 +54,7 @@ Status: in development (not yet on the App Store).
 - Mac receiver (ControlMac): a small menu bar app that receives input directly over Bluetooth LE (no Wi-Fi needed) and turns it into pointer, click, scroll and key events. Motion is timestamped on the iPhone and replayed at an even pace on the Mac; button presses flush pending motion first so clicks land exactly where your finger is.
 - Two-iPhone "tiny computer": one iPhone as the trackpad, the other as the screen (screen sharing via VNC/ARD and an SSH terminal).
 
-Security: one-time pairing via QR code; unpaired devices are ignored; traffic is encrypted; keys live in the Keychain (SSH keys in the Secure Enclave when available). The Mac receiver only needs the Accessibility and Bluetooth permissions. See [SECURITY.md](SECURITY.md).
+Security: each iPhone is registered individually — the Mac's QR code holds only a single-use key valid for 5 minutes, both screens show the same 6-digit code, and the iPhone receives its own per-device key only after you click "Register" on the Mac; devices can be revoked one by one; unregistered devices are ignored; traffic is encrypted; keys live in the Keychain (SSH keys in the Secure Enclave when available). The Mac receiver only needs the Accessibility and Bluetooth permissions. See [SECURITY.md](SECURITY.md).
 
 Limitations: the Mac receiver must be installed and granted Accessibility permission **before** your built-in input fails. It runs after login. It cannot operate the login window right after a restart, including the FileVault unlock screen. iOS does not allow an app to act as a standard Bluetooth HID mouse or keyboard, which is why the receiver is required.
 

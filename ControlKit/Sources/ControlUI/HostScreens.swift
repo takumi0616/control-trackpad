@@ -81,6 +81,7 @@ struct HostEditView: View {
     @State private var clearSSH = false
     @State private var scanningRelay = false
     @State private var relayError: String?
+    @State private var registering: MacRegistration?
 
     var body: some View {
         Form {
@@ -122,16 +123,21 @@ struct HostEditView: View {
                     Button { scanningRelay = true } label: { Label("Mac の受け手の QR を読む", systemImage: "qrcode.viewfinder") }
                 }
             } header: { Text("近くで直接つなぐ（網なし）") } footer: {
-                Text("Mac の Control（受け手）のメニュー →「SE2 とつなぐ（QR を出す）」の QR を読みます。組にすると、画面を開くたびにまず近くの Mac を 2.5 秒探し、見つかれば Wi-Fi の親機や Tailscale が無くても、AirDrop と同じ端末どうしの Wi-Fi で直接つなぎます。画面共有のログインはいつもどおり要ります。")
+                Text("Mac の Control（受け手）のメニュー →「iPhone を登録する（QR を出す）」の QR を読み、Mac で「登録する」を押します。組にすると、画面を開くたびにまず近くの Mac を 2.5 秒探し、見つかれば Wi-Fi の親機や Tailscale が無くても、AirDrop と同じ端末どうしの Wi-Fi で直接つなぎます。画面共有のログインはいつもどおり要ります。")
             }
             Section("メモ") { TextField("メモ", text: $host.note, axis: .vertical) }
         }
         .sheet(isPresented: $scanningRelay) {
             QRScanSheet { text in
                 scanningRelay = false
-                if let p = PairingPayload.decode(text) { model.hosts.setRelayPairing(p, for: host) }
+                if let p = PairingPayload.decode(text), p.isOneTime {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { registering = MacRegistration(payload: p) }
+                } else if let p = PairingPayload.decode(text) { model.hosts.setRelayPairing(p, for: host) }
                 else { relayError = "この QR は Control の受け手の QR ではありません" }
             }
+        }
+        .sheet(item: $registering) { reg in
+            MacRegistrationSheet(reg: reg) { saved in model.hosts.setRelayPairing(saved, for: host) }
         }
         .alert("読み取れません", isPresented: Binding(get: { relayError != nil }, set: { if !$0 { relayError = nil } })) {
             Button("閉じる", role: .cancel) { relayError = nil }

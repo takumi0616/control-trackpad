@@ -101,6 +101,18 @@ public final class ControlModel: ObservableObject {
     }
 
     /// 機種の短い名（SE2・17e など。分からなければ iphone）
+    /// Mac に登録する時の名前（Mac のメニューに出る）
+    static func deviceDisplayName() -> String {
+        var sys = utsname(); uname(&sys)
+        let id = withUnsafeBytes(of: &sys.machine) { p in String(decoding: p.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        switch id {
+        case "iPhone12,8": return "iPhone SE（第 2 世代）"
+        case "iPhone14,6": return "iPhone SE（第 3 世代）"
+        case "iPhone18,5": return "iPhone 17e"
+        default: return id.hasPrefix("iPhone") ? "iPhone（\(id)）" : UIDevice.current.model
+        }
+    }
+
     static func deviceShortName() -> String {
         var sys = utsname(); uname(&sys)
         let id = withUnsafeBytes(of: &sys.machine) { p in String(decoding: p.prefix(while: { $0 != 0 }), as: UTF8.self) }

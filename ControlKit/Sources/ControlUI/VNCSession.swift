@@ -117,7 +117,7 @@ final class VNCSession: NSObject, ObservableObject {
         guard let port = UInt16(exactly: host.vncPort) else { phase = .failed("画面の番号が正しくありません"); return }
         // 近くで直接つなぐ組があれば、まず近くを 2.5 秒探す（網が無くても、AirDrop と同じ端末どうしの Wi-Fi で見つかる）。
         // 見つからなければ、いつもの住所（同じ網・Tailscale）へ
-        if let pairing = model?.hosts.relayPairing(for: host), let key = pairing.keyData {
+        if let pairing = model?.hosts.relayPairing(for: host), let key = pairing.relayKeyData ?? pairing.keyData {
             route = "近くの Mac を探しています…"
             connectTask = Task { [weak self] in
                 let ep = await RelayNet.find(name: pairing.name, timeout: 2.5)

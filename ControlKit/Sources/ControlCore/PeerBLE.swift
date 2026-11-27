@@ -50,7 +50,7 @@ public final class BLEListener: NSObject, CBPeripheralManagerDelegate, @unchecke
     public var onConnection: ((PeerConnection) -> Void)?
     public var onState: ((String) -> Void)?
 
-    private let psk: Data
+    private let keys: () -> [PeerKey]
     private let name: String
     private let service: CBUUID
     private let queue = DispatchQueue(label: "peer.ble.screen")
@@ -61,8 +61,13 @@ public final class BLEListener: NSObject, CBPeripheralManagerDelegate, @unchecke
     private var early: [UUID: [Data]] = [:]
     private var stopped = false
 
-    public init(psk: Data, name: String) {
-        self.psk = psk; self.name = name; self.service = PeerBLE.serviceUUID(psk: psk)
+    public convenience init(psk: Data, name: String) {
+        self.init(service: PeerBLE.serviceUUID(psk: psk), keys: { [PeerKey(id: "", key: psk)] }, name: name)
+    }
+
+    /// Mac の受け手：印は Mac ごとに固定（鍵を作り直しても変わらない）・鍵は登録した iPhone ごと（線が来るたびに読む）
+    public init(service: CBUUID, keys: @escaping () -> [PeerKey], name: String) {
+        self.keys = keys; self.name = name; self.service = service
         super.init()
     }
 
@@ -135,7 +140,7 @@ public final class BLEListener: NSObject, CBPeripheralManagerDelegate, @unchecke
             self.links[central.identifier] = nil
         }
         links[central.identifier] = link
-        let pc = PeerConnection(transport: link, psk: psk, isInitiator: false, label: name)
+        let pc = PeerConnection(transport: link, keys: keys, isInitiator: false, label: name)
         onConnection?(pc)
         if let pending = early.removeValue(forKey: central.identifier) { pending.forEach { link.deliver($0) } }
     }
@@ -248,8 +253,8 @@ public final class BLEDialLink: NSObject, PeerTransport, CBCentralManagerDelegat
     private var ready = false
     private var done = false
 
-    public init(psk: Data) {
-        service = PeerBLE.serviceUUID(psk: psk)
+    public init(psk: Data, service: CBUUID? = nil) {
+        self.service = service ?? PeerBLE.serviceUUID(psk: psk)
         super.init()
     }
 
@@ -376,11 +381,11 @@ public final class BLEDialLink: NSObject, PeerTransport, CBCentralManagerDelegat
 
 extension PeerDial {
     /// Bluetooth でつなぐ（合言葉が合って ready になったら返す。Bluetooth が切・許可なし・時間切れは nil）
-    public static func connectBLE(psk: Data, label: String, timeout: TimeInterval = 3) async -> PeerConnection? {
+    public static func connectBLE(psk: Data, label: String, service: CBUUID? = nil, timeout: TimeInterval = 3) async -> PeerConnection? {
         let race = DialRace(count: 1)
         return await withCheckedContinuation { cont in
             race.onDecide = { cont.resume(returning: $0) }
-            let pc = PeerConnection(transport: BLEDialLink(psk: psk), psk: psk, isInitiator: true, label: label)
+            let pc = PeerConnection(transport: BLEDialLink(psk: psk, service: service), psk: psk, isInitiator: true, label: label)
             race.conns = [pc]
             pc.onState = { [weak pc] st in
                 guard let pc else { return }

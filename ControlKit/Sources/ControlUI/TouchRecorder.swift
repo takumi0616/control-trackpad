@@ -15,8 +15,19 @@ import ControlCore
 /// 時刻は端末の起動からの秒（UITouch の時刻と同じ）。各ファイルの頭と 1 分ごとに「# clock」の行で実際の日時と結ぶ。
 /// 取り出しは開発機から `devicectl device copy from`（検証用の端末だけ）。取り出して照合した物の名前が `touchlog/pulled.txt` で届くと、端末からは消す。
 /// 取り出していない物は消さない（全部で 3GB を越えた時だけ古い物から消し、その事を記録に書く）。
+///
+/// ★既定は切（2026-11-28・製品向け：「データを集めない」と言えるように）。入にするのは、設定の「操作の記録を残す」か、
+/// 開発機から `touchlog/enabled` の印を端末へ置いた時（本人の SE2。`tools/control_touchlog_enable.sh`）。記録は端末の中だけで、どこへも送らない。
 final class TouchRecorder: @unchecked Sendable {
     static let shared = TouchRecorder()
+    static let prefKey = "ctl_touch_log"
+
+    /// 記録するか（開いた時に読み直す）
+    private(set) var enabled = false
+    func refreshEnabled() {
+        let marker = dir.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("enabled").path) } ?? false
+        enabled = UserDefaults.standard.bool(forKey: Self.prefKey) || marker
+    }
 
     private let queue = DispatchQueue(label: "control.touchlog", qos: .utility)
     private let dir: URL?
@@ -39,6 +50,7 @@ final class TouchRecorder: @unchecked Sendable {
         t.resume()
         timer = t
         queue.async { [weak self] in self?.housekeepLocked() }
+        refreshEnabled()
         let nc = NotificationCenter.default
         for n in [UIApplication.willResignActiveNotification, UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
             nc.addObserver(forName: n, object: nil, queue: nil) { [weak self] note in
@@ -83,6 +95,7 @@ final class TouchRecorder: @unchecked Sendable {
     }
 
     private func append(_ line: String) {
+        guard enabled else { return }
         queue.async { [weak self] in
             guard let self else { return }
             self.buffer += line

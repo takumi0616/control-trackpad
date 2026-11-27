@@ -102,6 +102,7 @@ struct SettingsView: View {
     @AppStorage(ControlModel.Pref.termFont) private var font: Double = 13
     @AppStorage(ControlModel.Pref.cursorScale) private var cursorScale: Double = 1.0
     @AppStorage(ControlModel.Pref.doubleTapWindow) private var doubleTapWindow: Double = TrackpadEngine.Settings().doubleTapWindow
+    @AppStorage(TouchRecorder.prefKey) private var touchLog = false
 
     var body: some View {
         Form {
@@ -134,6 +135,12 @@ struct SettingsView: View {
             }
             Section("端末") {
                 Stepper("字の大きさ \(Int(font))", value: $font, in: 8...28)
+            }
+            Section {
+                Toggle("操作の記録を残す（改善のため）", isOn: $touchLog)
+                    .onChange(of: touchLog) { _, _ in TouchRecorder.shared.refreshEnabled() }
+            } header: { Text("記録") } footer: {
+                Text("入にすると、トラックパッドの指の動きとクリックの判定を、この iPhone の中だけに残します（どこへも送りません・最大 3GB・古い物から消す）。押した文字の中身は残しません。既定は切です。")
             }
         }
         .navigationTitle("設定")

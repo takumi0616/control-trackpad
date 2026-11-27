@@ -7,12 +7,12 @@
 	<key>CFBundleName</key><string>Control</string>
 	<key>CFBundleDisplayName</key><string>Control（受け手）</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleShortVersionString</key><string>0.2.0</string>
+	<key>CFBundleVersion</key><string>2</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>LSUIElement</key><true/>
-	<key>NSLocalNetworkUsageDescription</key><string>網（Wi-Fi の親機）が無い時も、近くの iPhone（17e の画面役）から直接この Mac の画面共有につなぐために使います</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Wi-Fi の親機が無い時も、近くの登録した iPhone から、この Mac の画面共有と ssh に直接つなぐために使います</string>
 	<key>NSBonjourServices</key><array><string>_controlrelay._tcp</string></array>
-	<key>NSBluetoothAlwaysUsageDescription</key><string>トラックパッド役の iPhone（SE2）と Bluetooth でつなぐために使います</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>登録した iPhone から、トラックパッドとキーボードの操作を Bluetooth で受け取るために使います</string>
 </dict>
 </plist>

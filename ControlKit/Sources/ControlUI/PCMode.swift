@@ -179,6 +179,7 @@ struct PadRoleView: View {
     @StateObject private var role: PadRole
     @State private var scanning = false
     @State private var scanError: String?
+    @State private var registering: MacRegistration?
 
     init(role: PadRole) { _role = StateObject(wrappedValue: role) }
 
@@ -196,12 +197,21 @@ struct PadRoleView: View {
         .sheet(isPresented: $scanning) {
             QRScanSheet { text in
                 scanning = false
-                if let p = PairingPayload.decode(text) {
+                if let p = PairingPayload.decode(text), p.isOneTime {
+                    // Mac の受け手の QR：Mac で「登録する」を押してもらい、この iPhone だけの鍵を受け取る
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { registering = MacRegistration(payload: p) }
+                } else if let p = PairingPayload.decode(text) {
                     role.remember(p)
                     role.connect()
                 } else {
                     scanError = "この QR は Control の組の QR ではありません"
                 }
+            }
+        }
+        .sheet(item: $registering) { reg in
+            MacRegistrationSheet(reg: reg) { saved in
+                role.remember(saved)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { role.connect() }
             }
         }
         .alert("読み取れません", isPresented: Binding(get: { scanError != nil }, set: { if !$0 { scanError = nil } })) {
@@ -435,7 +445,8 @@ final class PadSurfaceView: UIView {
         let h = haptics
         engine.onFeedback = { f in h.play(f); TouchRecorder.shared.feedback(CACurrentMediaTime(), f) }
         Diag.opened("pad")
-        tracker.record = true
+        TouchRecorder.shared.refreshEnabled()
+        tracker.record = TouchRecorder.shared.enabled
         TouchRecorder.shared.event(CACurrentMediaTime(), "open", "pad")
         // 一気に押し込んだ時の本体の揺れ → 押し込み・力を抜く
         jolts.touching = { [weak self] in self?.tracker.isTouching ?? false }

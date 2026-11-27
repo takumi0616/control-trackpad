@@ -5,6 +5,9 @@ import CoreImage
 import QuartzCore
 import ControlCore
 import Network
+import ServiceManagement
+import SystemConfiguration
+import UserNotifications
 
 /// Mac の受け手。SE2（トラックパッド役）を Bluetooth で直接つなぎ、指とキーの知らせをこの Mac の入力にする。
 /// 17e の画面役と同じ取り決め（合言葉の QR・暗号の枠・「使う」・ping・1 秒ごとの状態・Mac のトラックパッドの設定）で話すので、SE2 の側は変えずに使える。
@@ -21,9 +24,27 @@ final class Receiver {
 
     let injector = Injector()
     private var exposeStarted = false
-    private let secrets = KeychainSecretStore(service: "net.personalcast.control.mac")
-    private static let keyAccount = "pair.screen.psk"
-    let name = "Control-Mac"
+    /// 登録した iPhone と鍵（Devices.swift）
+    let devices = DeviceStore()
+    /// BLE の線が来た時に読む鍵（別の糸から読むので、ここに写して持つ）
+    private let keyBox = KeyBox()
+    /// 線ごとの相手の名前（hello で届く）
+    private var peerNames: [ObjectIdentifier: String] = [:]
+    /// 本人の「登録する」待ちの線
+    private var awaiting: Set<ObjectIdentifier> = []
+    private var pairingTimer: Timer?
+    /// 組の頼みが来た（名前・6 桁）。答えは approvePairing へ
+    var onPairRequest: ((PeerConnection, String, String) -> Void)?
+    /// 登録・取り消し・つながった時の知らせ
+    var onNotice: ((String, String) -> Void)?
+    private var lastSeenNotice: [String: Date] = [:]
+    private var lastMacStatus = ""
+    /// この Mac の名前（QR・直接の線の Bonjour の名前）。前の版で組んだ iPhone が残っている間は前と同じ名前（17e が前の名前で探すため）
+    var name: String {
+        if devices.device(DeviceStore.legacyID) != nil { return "Control-Mac" }
+        let n = (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
+        return String(n.prefix(40))
+    }
     private var ble: BLEListener?
     private var current: PeerConnection?
     private var candidates: [PeerConnection] = []
@@ -56,31 +77,96 @@ final class Receiver {
     private var frames: FrameDriver?
     let trace = TraceLog()
 
-    func key(renew: Bool = false) -> Data {
-        if !renew, let s = secrets.getString(account: Self.keyAccount), let d = Data(base64Encoded: s), d.count == 32 { return d }
-        var d = Data(count: 32)
-        let ok = d.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }
-        precondition(ok == errSecSuccess, "乱数を作れません")
-        secrets.setString(d.base64EncodedString(), account: Self.keyAccount)
-        return d
+    /// iPhone が読む QR の中身（一回きりの鍵＝5 分・1 回で消える。画面にだけ出す・保存しない）
+    func beginPairing() -> String {
+        let k = devices.beginPairing()
+        syncKeys()
+        pairingTimer?.invalidate()
+        pairingTimer = Timer.scheduledTimer(withTimeInterval: 301, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endPairing() }
+        }
+        return PairingPayload(name: name, key: k, addresses: [], port: Int(PeerNet.defaultPort)).with(service: devices.service.uuidString, once: true).encoded()
     }
 
-    /// SE2 が読む QR の中身（合言葉を含む。画面にだけ出す・保存しない）
-    var pairingText: String { PairingPayload(name: name, key: key(), addresses: [], port: Int(PeerNet.defaultPort)).encoded() }
+    func endPairing() {
+        pairingTimer?.invalidate(); pairingTimer = nil
+        devices.endPairing()
+        syncKeys()
+        onChange?()
+    }
 
-    func start(renew: Bool = false) {
-        stop()
-        let b = BLEListener(psk: key(renew: renew), name: name)
-        b.onState = { [weak self] s in Task { @MainActor in self?.bleStatus = s; self?.onChange?() } }
-        b.onConnection = { [weak self] pc in Task { @MainActor in self?.adopt(pc) } }
-        ble = b
-        b.start()
-        let r = RelayServer(psk: key(), name: name)
+    private func syncKeys() { keyBox.set(devices.keys()) }
+
+    /// 本人の答え（登録する／やめる）
+    func approvePairing(_ pc: PeerConnection, accept: Bool) {
+        let oid = ObjectIdentifier(pc)
+        awaiting.remove(oid)
+        guard accept, pc.keyID == DeviceStore.pairingID else {
+            pc.send(.command(PairingCommand.refused))
+            trace.note("pairing refused")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { pc.cancel() }
+            return
+        }
+        let d = devices.register(name: peerNames[oid] ?? "iPhone")
+        pairingTimer?.invalidate(); pairingTimer = nil
+        syncKeys()
+        if let k = d.keyData { pc.send(.command(PairingCommand.ok(id: d.id, key: k))) }
+        pc.send(.command(PairingCommand.relayKeyPrefix + devices.relayKey().base64EncodedString()))
+        trace.note("pairing registered id=\(d.id)")
+        onNotice?("iPhone を登録しました", "「\(d.name)」でこの Mac を操作できます。取り消しはメニューの「登録した iPhone」から。")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { pc.cancel() }
+        onChange?()
+    }
+
+    /// 1 台の登録を取り消す（つながっていれば切る）
+    func revoke(_ id: String) {
+        let wasLegacy = id == DeviceStore.legacyID
+        devices.remove(id)
+        syncKeys()
+        if current?.keyID == id { current?.cancel(); lost("登録を取り消した iPhone を切りました") }
+        for c in candidates where c.keyID == id { c.cancel() }
+        if wasLegacy { restartRelay() }
+        trace.note("revoked id=\(id)")
+        onChange?()
+    }
+
+    func revokeAll() {
+        devices.removeAll()
+        syncKeys()
+        current?.cancel(); candidates.forEach { $0.cancel() }; candidates = []
+        if connected { lost("登録をすべて消しました") }
+        restartRelay()
+        trace.note("revoked all")
+        onChange?()
+    }
+
+    private func restartRelay() {
+        relay?.stop()
+        let r = RelayServer(psk: devices.relayKey(), name: name)
         r.onState = { [weak self] s in Task { @MainActor in self?.relayStatus = s; self?.onChange?() } }
         r.onLink = { [weak self] s in Task { @MainActor in self?.trace.note("relay \(s)") } }
         relay = r
         Task { do { try await r.start() } catch { self.relayStatus = "直接の受け口を開けません：\(error)"; self.onChange?() } }
-        status = "SE2 を待っています"
+    }
+
+    /// iPhone の「備えの点検」に出す、この Mac の状態
+    func macStatus() -> String {
+        let ax = AXIsProcessTrusted() ? 1 : 0
+        let login = SMAppService.mainApp.status == .enabled ? 1 : 0
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        return PairingCommand.statusPrefix + "ax=\(ax);login=\(login);ver=\(ver)"
+    }
+
+    func start() {
+        stop()
+        syncKeys()
+        let b = BLEListener(service: devices.service, keys: { [keyBox] in keyBox.get() }, name: name)
+        b.onState = { [weak self] s in Task { @MainActor in self?.bleStatus = s; self?.onChange?() } }
+        b.onConnection = { [weak self] pc in Task { @MainActor in self?.adopt(pc) } }
+        ble = b
+        b.start()
+        restartRelay()
+        status = devices.devices.isEmpty ? "iPhone がまだ登録されていません（「iPhone を登録する」から）" : "iPhone を待っています"
         readProfile()
         stateTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -125,8 +211,8 @@ final class Receiver {
                     return
                 }
                 switch st {
-                case .failed(let m): self.lost("合言葉が合わないか、切れました（\(m)）")
-                case .closed: self.lost("SE2 が離れました（SE2 がつなぎ直します）")
+                case .failed(let m): self.lost("登録されていない iPhone か、切れました（\(m)）")
+                case .closed: self.lost("iPhone が離れました（iPhone がつなぎ直します）")
                 default: break
                 }
             }
@@ -134,7 +220,13 @@ final class Receiver {
         pc.start()
         Task { @MainActor [weak self, weak pc] in
             try? await Task.sleep(nanoseconds: 15_000_000_000)
+            // 組の答えを待っている線は、答えが出るまで（最長 2 分）残す
+            var waited = 0
+            while let s = self, let p = pc, s.awaiting.contains(ObjectIdentifier(p)), waited < 105 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000); waited += 1
+            }
             guard let self, let pc, pc !== self.current, self.candidates.contains(where: { $0 === pc }) else { return }
+            self.awaiting.remove(ObjectIdentifier(pc))
             self.candidates.removeAll { $0 === pc }
             pc.cancel()
         }
@@ -149,6 +241,24 @@ final class Receiver {
     }
 
     private func receive(_ m: PeerMessage, from pc: PeerConnection) {
+        if case .hello(let n, _, _) = m {
+            peerNames[ObjectIdentifier(pc)] = n
+            if pc.keyID == DeviceStore.pairingID, !awaiting.contains(ObjectIdentifier(pc)) {
+                awaiting.insert(ObjectIdentifier(pc))
+                // 一回きり：頼みが 1 つ来たら、その場で鍵を使えなくする（同じ QR で 2 台目は来られない。断ったら QR を出し直す）
+                devices.endPairing()
+                pairingTimer?.invalidate(); pairingTimer = nil
+                syncKeys()
+                trace.note("pairing request")
+                onPairRequest?(pc, n, pc.confirmCode ?? "")
+            }
+            return
+        }
+        // 組を作る途中の線（一回きりの鍵）からは、入力を一切受けない
+        if pc.keyID == DeviceStore.pairingID {
+            if case .ping(let id) = m { pc.send(.pong(id: id)) }
+            return
+        }
         if case .command(let c) = m, c == "use" {
             if current !== pc {
                 let old = current
@@ -158,7 +268,20 @@ final class Receiver {
                 old?.cancel()
             }
             connected = true
-            status = pc.kind == "ble" ? "SE2 と Bluetooth でつながっています" : "SE2 とつながっています（\(pc.kind)）"
+            let dev = devices.device(pc.keyID)
+            let who = dev?.name ?? peerNames[ObjectIdentifier(pc)] ?? "iPhone"
+            status = pc.kind == "ble" ? "「\(who)」と Bluetooth でつながっています" : "「\(who)」とつながっています（\(pc.kind)）"
+            if let id = pc.keyID {
+                devices.touch(id)
+                // 知らない間に操作されないよう、しばらく（10 分）ぶりにつながった時は知らせる
+                if Date().timeIntervalSince(lastSeenNotice[id] ?? .distantPast) > 600 {
+                    onNotice?("iPhone がつながりました", "「\(who)」がこの Mac を操作できる状態です。覚えが無ければメニューの「登録した iPhone」から取り消してください。")
+                }
+                lastSeenNotice[id] = Date()
+            }
+            pc.send(.command(PairingCommand.relayKeyPrefix + devices.relayKey().base64EncodedString()))
+            lastMacStatus = macStatus()
+            pc.send(.command(lastMacStatus))
             pc.send(.command(PeerCaps.command([PeerCaps.timed, PeerCaps.gesture])))
             trace.note("use kind=\(pc.kind)")
             sendProfile(force: true)
@@ -274,6 +397,9 @@ final class Receiver {
         if Date().timeIntervalSince(profileReadAt) > 10 { readProfile() }
         sendProfile()
         guard connected, let c = current else { return }
+        if let id = c.keyID { lastSeenNotice[id] = Date() }
+        let ms = macStatus()
+        if ms != lastMacStatus { lastMacStatus = ms; c.send(.command(ms)) }
         let b = CGDisplayBounds(CGMainDisplayID())
         let p = injector.location
         c.send(.state(width: Int(b.width), height: Int(b.height), status: "open", x: p.x, y: p.y, scale: 1))
@@ -460,7 +586,7 @@ final class TraceLog {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private let receiver = Receiver()
     private var item: NSStatusItem!
     private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -468,6 +594,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let relayLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let axLine = NSMenuItem(title: "", action: #selector(openAccessibility), keyEquivalent: "")
     private let invertItem = NSMenuItem(title: "スクロールの向きを逆にする", action: #selector(toggleInvert), keyEquivalent: "")
+    private let loginItem = NSMenuItem(title: "ログインした時に開く（急に効かなくなった時の備え）", action: #selector(toggleLogin), keyEquivalent: "")
+    private let devicesItem = NSMenuItem(title: "登録した iPhone", action: nil, keyEquivalent: "")
+    private var qrTimer: Timer?
+    private var qrLabel: NSTextField?
+    private var qrExpires = Date()
     private var speedItems: [NSMenuItem] = []
     private var qrWindow: NSWindow?
     private let defaults = UserDefaults.standard
@@ -485,12 +616,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         axLine.target = self
         menu.addItem(axLine)
         menu.addItem(.separator())
-        let pair = NSMenuItem(title: "SE2 とつなぐ（QR を出す）…", action: #selector(showQR), keyEquivalent: "")
+        let pair = NSMenuItem(title: "iPhone を登録する（QR を出す）…", action: #selector(showQR), keyEquivalent: "")
         pair.target = self
         menu.addItem(pair)
-        let renew = NSMenuItem(title: "合言葉を作り直す（前の QR を使えなくする）", action: #selector(renewKey), keyEquivalent: "")
-        renew.target = self
-        menu.addItem(renew)
+        devicesItem.submenu = NSMenu()
+        menu.addItem(devicesItem)
+        loginItem.target = self
+        menu.addItem(loginItem)
         menu.addItem(.separator())
         let speed = NSMenuItem(title: "スクロールの速さ", action: nil, keyEquivalent: "")
         let sub = NSMenu()
@@ -514,11 +646,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         receiver.injector.scrollGain = defaults.object(forKey: "scrollGain.v2") as? Double ?? 1.0   // 11/27 本人「速すぎる」（2 倍の時）→ 既定 1 倍。前の既定が残らないよう名前を替えた
         receiver.injector.invertScroll = defaults.bool(forKey: "invertScroll")
         receiver.onChange = { [weak self] in self?.refresh() }
+        receiver.onPairRequest = { [weak self] pc, name, code in self?.askPairing(pc, name: name, code: code) }
+        receiver.onNotice = { title, body in
+            let c = UNMutableNotificationContent()
+            c.title = title; c.body = body
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         // 初回だけ、アクセシビリティの許可を求める画面を出す（許可が無いと、ポインタもクリックも Mac に入らない）
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
         receiver.start()
         refresh()
+        askLoginOnce()
+    }
+
+    /// 初回だけ：ログインした時に開くかを聞く（急に効かなくなった時、受け手が動いていないと使えない）
+    private func askLoginOnce() {
+        guard !defaults.bool(forKey: "askedLogin.v1"), SMAppService.mainApp.status != .enabled else { return }
+        defaults.set(true, forKey: "askedLogin.v1")
+        let a = NSAlert()
+        a.messageText = "ログインした時に Control の受け手を開きますか？"
+        a.informativeText = "MacBook のトラックパッドやキーボードが急に効かなくなった時、受け手が動いていれば iPhone で操作を続けられます。おすすめは「開く」です（あとでメニューから変えられます）。"
+        a.addButton(withTitle: "開く")
+        a.addButton(withTitle: "開かない")
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn { setLogin(true) }
+    }
+
+    private func setLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            receiver.trace.note("login item \(on ? "register" : "unregister") failed: \(error.localizedDescription)")
+        }
+        refresh()
+    }
+
+    @objc private func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
+
+    /// 組の頼み：本人が番号を見比べて押した時だけ登録する
+    private func askPairing(_ pc: PeerConnection, name: String, code: String) {
+        let a = NSAlert()
+        a.messageText = "iPhone「\(name)」を登録しますか？"
+        a.informativeText = "iPhone に出ている番号が、次と同じか確かめてください。\n\n\(code)\n\n登録すると、この iPhone からこの Mac のポインタとキーを操作できます。覚えの無い頼みなら「登録しない」を押してください。"
+        a.addButton(withTitle: "登録する")
+        a.addButton(withTitle: "登録しない")
+        a.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        let ok = a.runModal() == .alertFirstButtonReturn
+        receiver.approvePairing(pc, accept: ok)
+        qrWindow?.close()   // 頼みが来た時点で QR の鍵は使い切った（断った時は出し直す）
     }
 
     func menuWillOpen(_ menu: NSMenu) { refresh() }
@@ -533,6 +711,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         axLine.title = trusted ? "アクセシビリティ：許可あり" : "★アクセシビリティの許可がありません（押すと設定を開きます）"
         axLine.isEnabled = !trusted
         invertItem.state = receiver.injector.invertScroll ? .on : .off
+        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let sub = NSMenu()
+        let fmt = DateFormatter(); fmt.dateFormat = "M/d HH:mm"
+        if receiver.devices.devices.isEmpty {
+            let it = NSMenuItem(title: "（まだありません）", action: nil, keyEquivalent: ""); it.isEnabled = false; sub.addItem(it)
+        }
+        for d in receiver.devices.devices {
+            let it = NSMenuItem(title: "\(d.name)" + (d.lastSeen.map { "（最後 \(fmt.string(from: $0))）" } ?? ""), action: nil, keyEquivalent: "")
+            let m = NSMenu()
+            let rv = NSMenuItem(title: "この iPhone の登録を取り消す…", action: #selector(revokeOne(_:)), keyEquivalent: "")
+            rv.target = self; rv.representedObject = d.id
+            m.addItem(rv)
+            it.submenu = m
+            sub.addItem(it)
+        }
+        if !receiver.devices.devices.isEmpty {
+            sub.addItem(.separator())
+            let all = NSMenuItem(title: "すべての登録を消す…", action: #selector(revokeAllAsk), keyEquivalent: "")
+            all.target = self
+            sub.addItem(all)
+        }
+        devicesItem.submenu = sub
+        devicesItem.title = "登録した iPhone（\(receiver.devices.devices.count) 台）"
         for it in speedItems { it.state = (it.representedObject as? Double) == receiver.injector.scrollGain ? .on : .off }
     }
 
@@ -553,9 +754,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    @objc private func renewKey() {
-        receiver.start(renew: true)
-        if qrWindow?.isVisible == true { showQR() }
+    @objc private func revokeOne(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let d = receiver.devices.device(id) else { return }
+        let a = NSAlert()
+        a.messageText = "「\(d.name)」の登録を取り消しますか？"
+        a.informativeText = "この iPhone からは操作できなくなります。もう一度使う時は、登録し直してください。"
+        a.addButton(withTitle: "取り消す"); a.addButton(withTitle: "やめる")
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn { receiver.revoke(id) }
+    }
+
+    @objc private func revokeAllAsk() {
+        let a = NSAlert()
+        a.messageText = "登録したすべての iPhone を消しますか？"
+        a.informativeText = "どの iPhone からも操作できなくなります。★トラックパッドやキーボードが効かない時に消すと、元に戻せません。"
+        a.addButton(withTitle: "すべて消す"); a.addButton(withTitle: "やめる")
+        a.alertStyle = .critical
+        NSApp.activate(ignoringOtherApps: true)
+        if a.runModal() == .alertFirstButtonReturn { receiver.revokeAll() }
+    }
+
+    func windowWillClose(_ n: Notification) {
+        guard (n.object as? NSWindow) === qrWindow else { return }
+        qrTimer?.invalidate(); qrTimer = nil
+        receiver.endPairing()
     }
 
     @objc private func quit() {
@@ -563,9 +785,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
+    private func updateQRLabel() {
+        let left = Int(qrExpires.timeIntervalSinceNow)
+        if left <= 0 {
+            qrLabel?.stringValue = "時間が過ぎたので、この QR は使えなくなりました。メニューの「iPhone を登録する」からもう一度出してください。"
+            qrTimer?.invalidate(); qrTimer = nil
+            return
+        }
+        qrLabel?.stringValue = "iPhone の Control で「Mac を登録する」を押してこの QR を読み、この Mac に出る番号が iPhone と同じなら「登録する」を押してください。\nこの QR は 1 回だけ・あと \(left / 60) 分 \(left % 60) 秒使えます（窓を閉じると使えなくなります）。"
+    }
+
     /// QR を出す窓（中身は合言葉を含むので、写真や画面の写しに残さない）
     @objc private func showQR() {
-        let text = receiver.pairingText
+        let text = receiver.beginPairing()
+        qrExpires = Date().addingTimeInterval(300)
         let f = CIFilter(name: "CIQRCodeGenerator")!
         f.setValue(Data(text.utf8), forKey: "inputMessage")
         f.setValue("M", forKey: "inputCorrectionLevel")
@@ -574,11 +807,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return }
         let image = NSImageView(image: NSImage(cgImage: cg, size: NSSize(width: 320, height: 320)))
         image.frame = NSRect(x: 20, y: 120, width: 320, height: 320)
-        let label = NSTextField(wrappingLabelWithString: "SE2 の Control で「トラックパッド役になる」→「画面役の QR を読む」でこの QR を読み、「つなぐ」を押してください（17e の組は外れます。17e に戻す時は 17e の QR を読み直す）。\n網（Wi-Fi の親機）が無くても 17e に画面を出す時は、17e の Control の「接続先」→ この Mac →「近くで直接つなぐ」→「QR を読む」でこの QR を読んでください。\nQR は合言葉を含むので、写真や画面の写しに残さないでください。")
+        let label = NSTextField(wrappingLabelWithString: "")
         label.frame = NSRect(x: 20, y: 10, width: 320, height: 100)
+        qrLabel = label
+        updateQRLabel()
+        qrTimer?.invalidate()
+        qrTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateQRLabel() }
+        }
         let w = qrWindow ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 450), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = "Control：SE2 とつなぐ"
+        w.title = "Control：iPhone を登録する"
         w.isReleasedWhenClosed = false
+        w.delegate = self
         w.sharingType = .none   // 画面共有・画面の写しに QR を出さない
         let v = NSView(frame: NSRect(x: 0, y: 0, width: 360, height: 450))
         v.addSubview(image); v.addSubview(label)
