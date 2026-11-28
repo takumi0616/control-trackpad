@@ -10,9 +10,52 @@ struct PCModeView: View {
     @EnvironmentObject private var model: ControlModel
     @State private var openScreen = LaunchFlags.route == "pc-screen"
     @State private var openPad = LaunchFlags.route == "pad"
+    @State private var scanningMac = false
+    @State private var registering: MacRegistration?
+    @State private var scanError: String?
+    @State private var history: [PairStore.SavedPeer] = []
+    @State private var openPeer: String?
+    @State private var forgetting: PairStore.SavedPeer?
+
+    private var store: PairStore { PairStore(secrets: model.secrets) }
 
     var body: some View {
         List {
+            if !history.isEmpty {
+                Section {
+                    ForEach(history) { e in
+                        Button {
+                            store.select(e.id)
+                            openPeer = e.id
+                        } label: {
+                            HStack {
+                                Image(systemName: e.registered ? "laptopcomputer" : "display").frame(width: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.name).foregroundStyle(.primary)
+                                    Text(Self.when(e)).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .accessibilityIdentifier("pc-history-\(e.name)")
+                        .swipeActions {
+                            Button(role: .destructive) { forgetting = e } label: { Label("忘れる", systemImage: "trash") }
+                        }
+                    }
+                } header: { Text("つないだことのある相手") } footer: {
+                    Text("押すと、その相手にすぐつなぎます（Bluetooth から）。左へなぞると忘れます（この iPhone から鍵を消す。Mac の登録を消すのは Mac のメニューから）。")
+                }
+            }
+            Section {
+                Button { scanningMac = true } label: {
+                    Label { VStack(alignment: .leading) { Text("Mac を登録する（QR を読む）"); Text("Mac の Control のメニュー →「iPhone を登録する」の QR を読み、両方に出る 6 桁を見比べる").font(.footnote).foregroundStyle(.secondary) } }
+                    icon: { Image(systemName: "qrcode.viewfinder") }
+                }
+                .accessibilityIdentifier("pc-register-mac")
+            } footer: {
+                Text("トラックパッドやキーボードが急に効かなくなった時に備えて、先に登録しておきます。登録した後は、「トラックパッド役になる」を開くだけでつながります。")
+            }
             Section {
                 NavigationLink { ScreenRolePicker(hosts: model.hosts) } label: {
                     Label { VStack(alignment: .leading) { Text("画面役になる"); Text("相手の画面を大きく出す方（17e など）").font(.footnote).foregroundStyle(.secondary) } }
@@ -29,8 +72,46 @@ struct PCModeView: View {
             }
         }
         .navigationTitle("小さなパソコン")
+        .onAppear { history = store.history }
+        .onChange(of: openPeer) { _, v in if v == nil { history = store.history } }
+        .navigationDestination(item: $openPeer) { _ in PadRoleView(role: PadRole(store: PairStore(secrets: model.secrets))) }
+        .confirmationDialog("「\(forgetting?.name ?? "")」を忘れますか？", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
+            Button("忘れる", role: .destructive) {
+                if let e = forgetting { store.removeFromHistory(e.id) }
+                forgetting = nil
+                history = store.history
+            }
+        } message: { Text("もう一度つなぐ時は、Mac の QR を読んで登録し直します。") }
+        .sheet(isPresented: $scanningMac) {
+            QRScanSheet { text in
+                scanningMac = false
+                if let p = PairingPayload.decode(text), p.isOneTime {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { registering = MacRegistration(payload: p) }
+                } else {
+                    scanError = "この QR は Mac の登録の QR ではありません。Mac の Control のメニュー →「iPhone を登録する」で出してください"
+                }
+            }
+        }
+        .sheet(item: $registering) { reg in
+            MacRegistrationSheet(reg: reg) { saved in
+                store.savedPairing = saved
+                history = store.history
+            }
+        }
+        .alert("読み取れません", isPresented: Binding(get: { scanError != nil }, set: { if !$0 { scanError = nil } })) {
+            Button("閉じる", role: .cancel) { scanError = nil }
+        } message: { Text(scanError ?? "") }
         .navigationDestination(isPresented: $openScreen) { ScreenRoleView(host: LaunchFlags.mockHost, model: model) }
         .navigationDestination(isPresented: $openPad) { PadRoleView(role: PadRole(store: PairStore(secrets: model.secrets))) }
+    }
+}
+
+extension PCModeView {
+    static func when(_ e: PairStore.SavedPeer) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "ja_JP"); f.dateFormat = "M/d HH:mm"
+        let kind = e.lastKind == "ble" ? "Bluetooth" : (e.lastKind == nil ? "" : "Wi-Fi")
+        if let t = e.lastConnected { return "最後につないだ \(f.string(from: t))" + (kind.isEmpty ? "" : "・\(kind)") }
+        return "まだつないでいません（足した \(f.string(from: e.added))）"
     }
 }
 

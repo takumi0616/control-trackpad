@@ -26,12 +26,86 @@ final class PairStore {
         return d
     }
 
+    /// いま選んでいる相手（「トラックパッド役になる」で開くとつなぐ相手）。入れると履歴にも足す
     var savedPairing: PairingPayload? {
         get { secrets.getString(account: Self.padPairingAccount).flatMap(PairingPayload.decode) }
         set {
-            if let p = newValue { secrets.setString(p.encoded(), account: Self.padPairingAccount) }
-            else { secrets.delete(account: Self.padPairingAccount) }
+            if let p = newValue {
+                secrets.setString(p.encoded(), account: Self.padPairingAccount)
+                addToHistory(p)
+            } else { secrets.delete(account: Self.padPairingAccount) }
         }
+    }
+
+    // MARK: つないだことのある相手（11/28 本人「これまでつなげたことあるのは履歴で出せて、そこからパッと繋げる」）
+
+    static let padHistoryAccount = "pair.pad.history.v1"
+
+    /// 履歴の 1 件。鍵を含むので、丸ごと Keychain に置く（画面には名前と日時だけ出す）
+    struct SavedPeer: Codable, Identifiable, Equatable {
+        /// 相手の Bluetooth の印（同じ Mac なら、登録し直しても同じ）
+        var id: String
+        var payload: String
+        var added: Date
+        var lastConnected: Date?
+        var lastKind: String?
+        var pairing: PairingPayload? { PairingPayload.decode(payload) }
+        var name: String { pairing?.name ?? "（読めません）" }
+        /// この iPhone だけの鍵で登録した相手か（前の版の QR で組んだ相手は false）
+        var registered: Bool { pairing?.svc != nil }
+    }
+
+    static func peerID(_ p: PairingPayload) -> String? {
+        if let s = p.svc { return s.uppercased() }
+        return p.keyData.map { PeerBLE.serviceUUID(psk: $0).uuidString.uppercased() }
+    }
+
+    /// 新しい順（最後につないだ・足した時刻）
+    var history: [SavedPeer] {
+        var list = secrets.getString(account: Self.padHistoryAccount).flatMap { try? JSONDecoder().decode([SavedPeer].self, from: Data($0.utf8)) } ?? []
+        // 前の版から：履歴が無くて、いまの相手だけある時は、それを 1 件目にする
+        if list.isEmpty, let cur = secrets.getString(account: Self.padPairingAccount), let p = PairingPayload.decode(cur), let id = Self.peerID(p) {
+            list = [SavedPeer(id: id, payload: cur, added: Date(), lastConnected: nil, lastKind: nil)]
+            saveHistory(list)
+        }
+        return list.sorted { ($0.lastConnected ?? $0.added) > ($1.lastConnected ?? $1.added) }
+    }
+
+    private func saveHistory(_ list: [SavedPeer]) {
+        if let d = try? JSONEncoder().encode(list), let s = String(data: d, encoding: .utf8) { secrets.setString(s, account: Self.padHistoryAccount) }
+    }
+
+    /// 同じ相手（同じ印）は 1 件にまとめ、新しい鍵で上書きする
+    private func addToHistory(_ p: PairingPayload) {
+        guard let id = Self.peerID(p) else { return }
+        var list = history
+        if let i = list.firstIndex(where: { $0.id == id }) {
+            list[i].payload = p.encoded()
+        } else {
+            list.append(SavedPeer(id: id, payload: p.encoded(), added: Date(), lastConnected: nil, lastKind: nil))
+        }
+        saveHistory(list)
+    }
+
+    /// 履歴から選ぶ（次に開いた時、この相手につなぐ）
+    func select(_ id: String) {
+        guard let e = history.first(where: { $0.id == id }) else { return }
+        secrets.setString(e.payload, account: Self.padPairingAccount)
+    }
+
+    /// つながった時に、いまの相手の日時と線の種類を残す
+    func noteConnected(kind: String) {
+        guard let p = savedPairing, let id = Self.peerID(p) else { return }
+        var list = history
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        list[i].lastConnected = Date(); list[i].lastKind = kind
+        saveHistory(list)
+    }
+
+    /// 履歴から消す（鍵もこの iPhone から消える。いまの相手なら、いまの相手も外す）
+    func removeFromHistory(_ id: String) {
+        saveHistory(history.filter { $0.id != id })
+        if let p = savedPairing, Self.peerID(p) == id { secrets.delete(account: Self.padPairingAccount) }
     }
 }
 
@@ -260,7 +334,10 @@ final class PadRole: ObservableObject {
     }
 
     func remember(_ p: PairingPayload) { store.savedPairing = p }
-    func forget() { disconnect(); store.savedPairing = nil }
+    func forget() {
+        disconnect()
+        if let p = store.savedPairing, let id = PairStore.peerID(p) { store.removeFromHistory(id) } else { store.savedPairing = nil }
+    }
 
     func connect() {
         Diag.opened("pad-connect")
@@ -320,6 +397,7 @@ final class PadRole: ObservableObject {
         peerCaps = []
         Diag.log("pad link adopt kind=\(pc.kind)")
         phase = .connected
+        store.noteConnected(kind: pc.kind)
         everConnected = true
         retries = 0
         lastHeard = Date()
